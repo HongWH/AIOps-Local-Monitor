@@ -1,0 +1,13 @@
+# Python 環境與快取
+aiops_env/
+__pycache__/
+*.pyc
+
+# 環境變數與機密資訊
+.env
+
+# 日誌檔
+*.log
+
+# VS Code 系統設定
+.vscode/
