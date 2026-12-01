@@ -5,9 +5,24 @@ __pycache__/
 
 # 環境變數與機密資訊
 .env
+.streamlit/secrets.toml
 
-# 日誌檔
+# 日誌檔與評估輸出（可由 eval_runner.py 重新產生）
 *.log
+eval_results*.csv
 
-# VS Code 系統設定
+# 編輯器與個人 AI 工具設定（skills 為指向本機 site-packages 的連結，換機器即失效）
 .vscode/
+.agents/
+.claude/
+.clinerules
+
+# 僅本機使用：模擬器、Change 註冊平台、評估腳本、研究文件與舊原型
+simulator_ui.py
+sim_core.py
+eval_runner.py
+research_plan.md
+archive/
+CLAUDE.md
+README.local.md
+change_portal.py

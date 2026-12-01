@@ -1,0 +1,9 @@
+# Streamlit 共用設定（dashboard / simulator_ui / change_portal 皆適用）
+[client]
+# 隱藏右上角「⋮」選單中的開發者功能（Rerun、Clear cache、Deploy 等英文選項）
+toolbarMode = "minimal"
+
+[theme]
+# 統一淺色主題；主色改為藍色，避免進度條（如 100% 健康率）預設呈現警戒紅
+base = "light"
+primaryColor = "#2563EB"
