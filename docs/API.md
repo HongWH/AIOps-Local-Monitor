@@ -20,7 +20,7 @@
 
 1. Agent 每個週期回報一次主機的最新狀態（建議 3 秒，與儀表板刷新頻率一致）。
 2. 後端比對最新兩筆回報與群組門檻，偵測事件；再依「目前生效中的 Change」判定事件是計畫內異動還是真正異常。
-3. 值班人員在儀表板按「隔離」或「重啟」時，指令會排進佇列，在該主機**下一次回報的 Response** 中送回 Agent。
+3. 透過 `POST /api/control` 下達「隔離」或「重啟」時，指令會排進佇列，在該主機**下一次回報的 Response** 中送回 Agent（儀表板的操作介面之後加入）。
 
 ---
 
@@ -50,9 +50,9 @@
 | `host` | string | ✔ | 主機名稱。**開頭的英文字母即為群組**：`PROD01` → `PROD`、`DB03` → `DB`。監控門檻依群組套用 |
 | `cpu` / `memory` | number | ✔ | 使用率（%） |
 | `disk` | number | | 磁碟使用率（%），預設 0 |
-| `connections` | int | | 目前網路連線數，預設 0。**0 會被判定為網路中斷**，沒有此數據時請自行換算成大於 0 的值，或在門檻設定頁停用網路監控 |
-| `processes` | array | | 主要程序清單（`pid`、`name`、`cpu`%、`memory`%）。用於偵測程序暴走、程序重啟（PID 變更）、程序消失 |
-| `log` | string | ✔ | 本週期最具代表性的一行 Log，用於比對崩潰、網路與維護特徵 |
+| `connections` | int | | 目前網路連線數。**回報 0 會被判定為主機離線（網路中斷）**；沒有此數據就不要帶這個欄位 |
+| `processes` | array | | 主要程序清單（`pid`、`name`、`cpu`%、`memory`%）。進階偵測（程序暴走、程序重啟、服務崩潰）使用 |
+| `log` | string | ✔ | 本週期最具代表性的一行 Log，用於網路中斷與維護特徵判斷 |
 | `timestamp` | string | ✔ | ISO 8601 字串，僅供顯示；事件時間以後端收到的時間為準 |
 | `status` | string | | `running`（預設）／`rebooting`（重開機中）／`isolated`（已隔離） |
 
@@ -105,26 +105,57 @@ curl -X POST http://127.0.0.1:8000/api/metrics -H 'Content-Type: application/jso
 
 ## 3. 後端會偵測哪些事件
 
-| 事件類型 | 中文名稱 | 來源層 | 判定方式（門檻可於儀表板「監控門檻設定」頁依群組調整） |
+偵測項目依群組設定（儀表板「監控門檻設定」頁，或 `POST /api/config`），分成預設與進階兩類。
+
+### 預設項目（預設啟用）
+
+| 事件類型 | 中文名稱 | 來源層 | 判定方式 |
 |---|---|---|---|
 | `cpu_high` | CPU 飆高 | Zabbix | `cpu` > 門檻（預設 80%） |
 | `memory_high` | 記憶體飆高 | Zabbix | `memory` > 門檻（預設 80%） |
+| `host_reboot` | 主機重開機 | iLO | 主機離線：回報 `status` 為 `rebooting` |
+| `network_down` | 網路中斷 | iLO | 主機離線：`connections` 為 0，或 Log 含 `link down`、`network unreachable` |
+| `no_report` | 失聯（未收到回報） | iLO | 主機離線：超過 N 秒沒有收到回報（預設 15 秒）。收到下一筆回報後自動解除 |
+
+後三種同屬「主機離線」項目，一起開關。主機失聯時，`GET /api/metrics` 中該主機的 `status` 會顯示為 `offline`。
+
+### 進階項目（預設關閉）
+
+| 事件類型 | 中文名稱 | 來源層 | 判定方式 |
+|---|---|---|---|
 | `disk_high` | 磁碟使用率過高 | Zabbix | `disk` > 門檻（預設 85%） |
 | `memory_leak` | 記憶體持續緩升 | Zabbix | 連續 5 筆遞增且累計上升 ≥ 門檻（預設 8%） |
 | `process_hog` | 程序暴走 | Zabbix | 單一程序 CPU > 50% 或 MEM > 40%（維護程序除外） |
 | `process_restart` | 程序重啟／重載 | ELK | 同名程序 PID 與前一筆不同 |
 | `service_crash` | 服務崩潰 | ELK | 程序消失，或 Log 含 `FATAL`、`crash`、`segfault`、`core dumped`、`OutOfMemory` |
 | `maintenance_log` | 維護行為 Log | ELK | Log 或高負載程序符合維護特徵：`apt-get`、`yum`、`unattended-upgrade`、`WindowsUpdate`、`TiWorker.exe`、`package-update`、`Scheduled Reboot`、`systemctl reload`、`Deploy:` |
-| `host_reboot` | 主機重開機 | iLO | `status` 為 `rebooting` |
-| `network_down` | 網路中斷 | iLO | 連線數為 0、低於群組下限，或 Log 含 `link down`、`network unreachable` |
+
+### 用 API 設定群組規則
+
+`POST /api/config` 只覆寫有傳入的群組，未傳入的欄位套用預設值：
+
+```json
+{
+  "rules": {
+    "PROD": {
+      "cpu": {"enabled": true, "threshold": 75},
+      "memory": {"enabled": true, "threshold": 80},
+      "offline": {"enabled": true, "timeout": 15},
+      "disk": {"enabled": true, "threshold": 90}
+    }
+  }
+}
+```
+
+- 進階項目的欄位：`disk`（`threshold`）、`memory_leak`（`rise`）、`process`（`cpu`、`memory`）、`service`、`maintenance`，各自以 `enabled` 開關。
 
 每個事件會被歸到三種原因之一（`likely_cause`），並附一行中文證據（`evidence`）：
 
-| `likely_cause` | 意義 | 儀表板呈現 |
+| `likely_cause` | 意義 | 儀表板燈號 |
 |---|---|---|
-| `planned_change` | 落在已註冊 Change 的預期影響範圍內 | 自動降噪，列入「已排除噪點稽核」 |
-| `suspected_unregistered` | 沒有 Change，但行為符合標準維護特徵 | 待處置（中優先） |
-| `unexpected_anomaly` | 沒有 Change，或超出／違反 Change 聲明 | 待處置（高優先） |
+| `unexpected_anomaly` | 沒有 Change，或超出／違反 Change 聲明 | 🔴 需處理 |
+| `suspected_unregistered` | 沒有 Change，但行為符合標準維護特徵 | 🟠 需確認 |
+| `planned_change` | 落在已註冊 Change 的預期影響範圍內 | 🔵 可不理（自動排除） |
 
 同一台主機同時有未排除的 iLO 層與 ELK 層事件時，證據會附註「跨層關聯」。
 
@@ -155,7 +186,7 @@ curl -X POST http://127.0.0.1:8000/api/metrics -H 'Content-Type: application/jso
 | `db_maintenance` | DB 維護 | 程序重啟、CPU 飆高、記憶體飆高、磁碟過高、維護 Log |
 | `app_deploy` | App 部署 | 程序重啟、CPU 飆高、記憶體飆高、維護 Log |
 
-- `reboot_required: true` 會把「主機重開機」加入影響範圍；`network_impact: true` 會加入「網路中斷」。
+- `reboot_required: true` 會把「主機重開機」與「失聯」加入影響範圍；`network_impact: true` 會加入「網路中斷」與「失聯」。
 - 時間窗內超出範圍的事件（例如服務崩潰，或聲明不重開機卻重開機）會被判定為 `unexpected_anomaly`。
 - 回傳的物件含 `id`（`CHG-001`）、`allowed_kinds` 與 `state`（`scheduled`／`active`／`expired`）。
 
@@ -163,11 +194,48 @@ curl -X POST http://127.0.0.1:8000/api/metrics -H 'Content-Type: application/jso
 
 ---
 
-## 5. 儀表板讀取用的 API（參考）
+## 5. 匯入主機清單（Excel）
+
+在儀表板「主機清單管理」頁下載範本（也可直接使用 repo 內的 `templates/server_list_template.xlsx`），填寫後上傳。
+填寫方式可參考範例檔 `templates/server_list_example.xlsx`（9 台示範主機，可直接匯入試用）。
+匯入後，「監控門檻設定」頁會依清單中的群組列出監控規則。
+系統會先檢查格式，任一列有錯就整份不匯入，並列出錯誤的列號。
+
+| 欄位 | 必填 | 格式 |
+|---|---|---|
+| 主機名稱 | ✔ | 英文字母開頭，可含英數字、`-`、`_`，最多 40 字；需與 Agent 回報的 `host` 相同 |
+| 群組 | | 留白時取主機名稱開頭的英文字母；填寫時以此為準（監控門檻依群組套用） |
+| IP 位址 | | IPv4 或 IPv6 |
+| 作業系統 | | `Windows`／`Linux`／`其他` |
+| 用途說明、負責人 | | 文字（最多 200／50 字） |
+
+清單中的主機都會被監控。
+匯入後尚未回報的主機狀態為 `pending`（尚未回報）；超過失聯門檻仍未回報就產生 `no_report` 事件。
+
+也可以直接呼叫 API：
+
+```json
+POST /api/inventory
+{
+  "mode": "merge",
+  "hosts": [
+    {"host": "PROD01", "group": "", "ip": "10.1.2.11", "os": "Linux", "description": "訂單服務 API", "owner": "王小明"}
+  ]
+}
+```
+
+- `mode`：`merge`（新增或更新）或 `replace`（以本次清單為準，移除未列出的主機；已回報的數據會保留）。
+- `GET /api/inventory`：清單內容與回報狀況（`reported`、`last_seen`）。
+- `DELETE /api/inventory/{host}`：從清單移除單台主機。
+- `POST /api/reset` 不會清除主機清單。
+
+---
+
+## 6. 儀表板讀取用的 API（參考）
 
 | 方法與路徑 | 用途 |
 |---|---|
-| `GET /api/metrics` | 每台主機最新數值、健康狀態（`normal`／`maintenance`／`suspected`／`anomaly`／`offline`）與降噪統計 |
+| `GET /api/metrics` | 每台主機最新數值、`status`（含 `offline` 失聯）、健康狀態（`normal`／`maintenance`／`suspected`／`anomaly`／`offline`）與降噪統計 |
 | `GET /api/events?raw_limit=150&event_limit=400` | 傳統告警流、事件清單（含歸因與證據）與統計 |
 | `GET /api/hosts/{host}` | 單機詳細：歷史回報（最近 20 筆）、程序、近期事件、健康狀態 |
 | `GET /api/hosts/{host}/screenshot` | VM 畫面：有真實截圖時回傳 `image`（base64 PNG），否則回傳模擬工作管理員所需的數據 |

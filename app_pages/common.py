@@ -4,7 +4,7 @@ import requests
 API_URL = "http://127.0.0.1:8000/api"
 REFRESH_SECONDS = 3
 GROUP_ORDER = ["PROD", "UAT", "NGX", "DB", "GCM", "SCH", "LDS"]  # 常見群組的顯示順序
-OFFLINE_HINT = "⚠️ 無法連線到後端（http://127.0.0.1:8000）。請先啟動：`python -m uvicorn backend:app --port 8000`"
+OFFLINE_HINT = "無法連線到後端（http://127.0.0.1:8000）。請先啟動：`python -m uvicorn backend:app --port 8000`"
 
 
 def call(method: str, path: str, payload: dict | None = None):

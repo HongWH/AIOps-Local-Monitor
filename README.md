@@ -2,10 +2,9 @@
 
 協助值班人員區分「計畫內異動（Change）造成的告警」與「真正需要處置的異常」，減少無效告警。
 
-- **事件偵測**：依群組門檻偵測 CPU、記憶體、磁碟、網路、程序暴走、記憶體緩升、服務崩潰、重開機等事件，並標記來源層（iLO／Zabbix／ELK）。
-- **三態歸因**：依已註冊 Change 的預期影響邊界，把每個事件判定為計畫內異動、疑似未登記維護或非預期異常，並附一行證據。
+- **事件偵測**：預設監控 CPU、記憶體與主機離線（重開機、網路中斷、超時未回報）；磁碟、程序、服務崩潰等進階偵測可依群組開啟。
+- **燈號分類**：依已註冊 Change 的預期影響，把每個異常標成 🔴 需處理、🟠 需確認（疑似未登記的維護）、🔵 可不理（計畫內維護，自動排除），並附一行說明。
 - **跨層關聯**：同一主機同時出現底層（iLO）與應用層（ELK）異常時特別標註。
-- **值班處置**：在儀表板直接對異常主機下達隔離／重啟，指令經由 Agent 回報通道送達。
 
 資料全部存於記憶體，不需要資料庫。
 
@@ -14,9 +13,11 @@
 | 服務 | 檔案 | Port | 說明 |
 |---|---|---|---|
 | 後端 API | `backend.py` | 8000 | 接收主機數據、偵測事件、三態歸因、Change 與控制指令 |
-| 值班儀表板 | `dashboard.py` + `app_pages/` | 8501 | 值班總覽（異常分群、主機健康、主機詳細與處置）、監控門檻設定 |
+| 值班儀表板 | `dashboard.py` + `app_pages/` | 8501 | 值班總覽（燈號異常清單、主機健康、主機詳細狀態）、監控門檻設定、主機清單管理（Excel 匯入） |
 
 **如何把你的監控數據送進來：請見 [docs/API.md](docs/API.md)。**
+
+要監控的主機清單可用 Excel 批次匯入，範本：[templates/server_list_template.xlsx](templates/server_list_template.xlsx)，填寫參考：[templates/server_list_example.xlsx](templates/server_list_example.xlsx)（儀表板「主機清單管理」頁也能下載）。監控門檻設定頁依清單中的群組列出規則。
 
 ## 安裝與啟動
 
@@ -53,8 +54,13 @@ python -m streamlit run dashboard.py
 ├── app_pages/
 │   ├── oncall.py           # 值班總覽
 │   ├── monitor_rules.py    # 監控門檻設定
+│   ├── inventory.py        # 主機清單管理（Excel 匯入）
+│   ├── inventory_io.py     # Excel 範本產生與格式檢查
 │   └── common.py           # 共用設定與 API 呼叫
 ├── docs/API.md             # 數據介接 API 說明
+├── templates/
+│   ├── server_list_template.xlsx  # 主機清單 Excel 範本（空白）
+│   └── server_list_example.xlsx   # 範例檔（9 台示範主機，可直接匯入）
 ├── requirements.txt
 └── .streamlit/config.toml  # 主題與選單設定
 ```
