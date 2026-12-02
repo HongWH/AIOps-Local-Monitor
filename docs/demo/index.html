@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>值班降噪儀表板（線上示範）</title>
+<style>
+:root {
+  --bg: #f6f7f9; --card: #fff; --text: #1f2933; --muted: #6b7785; --border: #dde1e6; --hover: #eef1f5;
+  --red: #d64545; --orange: #e08a1e; --gray: #8a8f98; --blue: #2f7fd8; --green: #2e9e5b;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #14171c; --card: #1d222a; --text: #e6e9ee; --muted: #98a2b0; --border: #333b47; --hover: #262d37; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, "Noto Sans TC", "Microsoft JhengHei", sans-serif; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 16px; }
+h1 { font-size: 22px; margin: 0 0 4px; }
+h2 { font-size: 16px; margin: 22px 0 6px; }
+.muted { color: var(--muted); font-size: 13px; }
+.note { background: var(--card); border: 1px solid var(--border); border-left: 4px solid var(--blue); border-radius: 8px; padding: 8px 12px; margin: 10px 0; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+button { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+button:hover { background: var(--hover); }
+button.on { background: var(--green); border-color: var(--green); color: #fff; }
+button.sm { padding: 2px 10px; font-size: 12px; }
+.sp { flex: 1; }
+.banner { border-radius: 8px; padding: 12px 16px; margin-top: 14px; color: #fff; font-size: 16px; font-weight: 600; }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; margin-top: 10px; }
+.metric { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; }
+.metric b { display: block; font-size: 22px; }
+.groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+.tile { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.tile.focus { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+.tile .dots { margin: 8px 0; line-height: 0; min-height: 22px; }
+.dot { display: inline-block; width: 16px; height: 16px; margin: 0 4px 4px 0; border-radius: 4px; cursor: pointer; }
+.badge { display: inline-block; padding: 0 8px; border-radius: 10px; color: #fff; font-size: 12px; font-weight: 600; }
+table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+th { text-align: left; background: var(--hover); padding: 7px 10px; font-weight: 600; }
+td { padding: 7px 10px; border-top: 1px solid var(--border); vertical-align: top; }
+tbody tr[data-host] { cursor: pointer; user-select: none; }
+tbody tr[data-host]:hover { background: var(--hover); }
+td.st { font-weight: 700; white-space: nowrap; }
+details { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; margin-top: 8px; }
+summary { cursor: pointer; font-weight: 600; }
+.log div { font-family: ui-monospace, monospace; font-size: 12px; padding: 2px 0; border-bottom: 1px solid var(--border); }
+.scroll { max-height: 300px; overflow: auto; }
+dialog { border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--text); width: min(720px, 94vw); padding: 16px; }
+dialog::backdrop { background: rgba(0, 0, 0, .45); }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+.kv { flex: 1; min-width: 100px; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
+.kv b { display: block; font-size: 18px; }
+@media (max-width: 640px) { .hide-sm { display: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>值班降噪儀表板（線上示範）</h1>
+  <div class="muted">示範頁：主機、事件與異動單皆為瀏覽器內隨機產生的模擬資料，不連任何後端。</div>
+
+  <details class="note" style="border-left:4px solid var(--blue)">
+    <summary>使用說明</summary>
+    <ul>
+      <li>系統把異常依「是否符合已登記的異動（Change）」分成燈號：
+        <span class="badge" style="background:var(--red)">需處理</span>
+        <span class="badge" style="background:var(--orange)">需確認</span>
+        <span class="badge" style="background:var(--blue)">維護中</span>
+        <span class="badge" style="background:var(--gray)">離線</span>
+        <span class="badge" style="background:var(--green)">正常</span></li>
+      <li><b>需處理</b>：沒有登記異動，或維護期間出現異動沒宣告的狀況（例如宣告不重開機卻重開機）。違規會保留到異動結案。</li>
+      <li><b>需確認</b>：沒有登記異動，但 Log 看起來像維護作業（例如 apt-get）。</li>
+      <li><b>維護中</b>：落在已登記異動的預期範圍內，自動降噪，收在下方折疊區。</li>
+      <li>最上方控制列可手動觸發情境，或開啟「自動 Event」讓系統隨機製造事件與註冊異動單。</li>
+      <li>在問題主機列上<b>點兩下</b>（或點群組卡片的小方塊）可開啟詳細狀態。</li>
+    </ul>
+  </details>
+
+  <div class="bar" style="margin-top:10px">
+    <button id="auto">自動 Event：關</button>
+    <span class="muted">情境：</span>
+    <button data-scn="A" title="登記異動並讓 CPU 升高，預期為維護中（可不理）">A 日常維護噪點</button>
+    <button data-scn="B" title="沒有異動下網路中斷、CPU 與記憶體飆高，預期為需處理">B 純非日常異常</button>
+    <button data-scn="C" title="異動期間重開機或斷線（違反聲明），紅燈保留到結案">C 異動期間違規</button>
+    <button data-scn="D" title="沒有異動但 CPU 升高並出現 apt-get Log，預期為需確認">D 未登記的偷跑維護</button>
+    <button id="reg">隨機登記異動</button>
+    <span class="sp"></span>
+    <button id="reset">重設</button>
+  </div>
+
+  <div id="banner"></div>
+  <div id="metrics" class="metrics"></div>
+
+  <h2>各群組狀態</h2>
+  <div class="muted" style="margin-bottom:6px">有異常的群組排最前面；每個方塊是一台主機。按「查看」只看該群組。</div>
+  <div id="groups" class="groups"></div>
+
+  <h2 id="probTitle"></h2>
+  <div class="muted" style="margin-bottom:6px">依嚴重程度排序：需處理、需確認、離線。在列上點兩下開啟主機詳細狀態。</div>
+  <div id="problems"></div>
+  <details id="quietBox" style="display:none"><summary id="quietTitle"></summary>
+    <div class="muted" style="margin:6px 0">這些主機正在已登記的異動時間窗內，異常已自動降噪。</div>
+    <div id="quiet"></div>
+  </details>
+
+  <h2>異動單</h2>
+  <div id="changes"></div>
+
+  <details><summary>歷史 Log（傳統監控會寄出的原始告警）</summary>
+    <div class="muted" id="rawNote" style="margin:6px 0"></div>
+    <div class="log scroll" id="raw"></div>
+  </details>
+</div>
+
+<dialog id="dlg"><div id="dlgBody"></div>
+  <div style="text-align:right;margin-top:10px"><button id="dlgClose">關閉</button></div>
+</dialog>
+
+<script>
+"use strict";
+// ============ 設定（與後端預設值一致） ============
+const TICK_MS = 3000;            // 回報週期
+const CPU_LIMIT = 80, MEM_LIMIT = 80;
+const REBOOT_CYCLES = 3, REPEAT_EVERY = 5, HISTORY = 20;
+const AUTO_EVERY_TICKS = 3;      // 自動 Event：每 3 個週期（約 9 秒）一輪
+const CHANGE_GRACE_MS = 30000;   // 異動結束後多久自動結案（示範用，避免紅燈永遠保留）
+const GROUPS = { PROD: 6, UAT: 4, NGX: 3, DB: 4, REPORT: 3 };
+const GROUP_ORDER = ["PROD", "UAT", "NGX", "DB", "REPORT"];
+const HEALTH = {
+  anomaly: ["需處理", "var(--red)"], suspected: ["需確認", "var(--orange)"], offline: ["離線", "var(--gray)"],
+  maintenance: ["維護中", "var(--blue)"], normal: ["正常", "var(--green)"],
+};
+const SEV = Object.fromEntries(Object.keys(HEALTH).map((k, i) => [k, i]));
+const KIND = { cpu_high: "CPU 飆高", memory_high: "記憶體飆高", host_reboot: "主機重開機", network_down: "網路中斷" };
+const CHANGE_TYPES = {  // 異動項目 -> [名稱, 預期影響範圍]
+  process_upgrade: ["程序升級", ["cpu_high", "memory_high"]],
+  os_update: ["OS 更新", ["cpu_high"]],
+  db_maintenance: ["DB 維護", ["cpu_high", "memory_high"]],
+  app_deploy: ["App 部署", ["cpu_high", "memory_high"]],
+};
+const MAINT_SIGNATURES = ["apt-get", "yum", "unattended-upgrade", "package-update", "systemctl reload", "Deploy:"];
+const MAINT_KINDS = ["cpu_high", "memory_high", "host_reboot"];
+const PRIORITY = { unexpected_anomaly: 0, suspected_unregistered: 1, planned_change: 2 };
+
+// ============ 狀態 ============
+let hosts, changes, events, openEv, raw, seq, tickNo, autoOn = false, focusGroup = null, dlgHost = null;
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const hms = (t) => new Date(t).toTimeString().slice(0, 8);
+
+function init() {
+  hosts = []; changes = {}; events = []; openEv = {}; raw = []; seq = { chg: 1, evt: 1, alm: 1 }; tickNo = 0;
+  for (const [g, n] of Object.entries(GROUPS)) {
+    for (let i = 1; i <= n; i++) {
+      const name = `${g === "REPORT" ? "RPTSRV" : g}${String(i).padStart(2, "0")}`;
+      hosts.push({ name, group: g, base: { cpu: rnd(20, 42), mem: rnd(25, 42) }, effects: [], sched: [], rebootLeft: 0,
+                   history: [], last: null });
+      openEv[name] = {};
+    }
+  }
+  hosts.forEach((h) => { h.last = step(h); h.history.push(h.last); });
+}
+
+// ============ 模擬主機 ============
+const busy = (h) => h.effects.length || h.sched.length || h.rebootLeft > 0;
+function schedule(h, items) { items.forEach(([delay, fx]) => h.sched.push({ delay, fx: { ...fx } })); }
+function step(h) {
+  for (const s of [...h.sched]) {
+    if (s.delay <= 0) {
+      h.sched.splice(h.sched.indexOf(s), 1);
+      if (s.fx.type === "reboot") h.rebootLeft = REBOOT_CYCLES; else h.effects.push(s.fx);
+    } else s.delay--;
+  }
+  const ts = Date.now();
+  if (h.rebootLeft > 0) {
+    h.rebootLeft--;
+    if (h.rebootLeft === 0) { h.effects = []; h.sched = []; }
+    return { ts, cpu: 0, memory: 0, connections: 0, status: "rebooting", log: "[INFO] System is rebooting..." };
+  }
+  const m = { cpu: h.base.cpu + rnd(-4, 4), memory: h.base.mem + rnd(-1.5, 1.5), connections: Math.round(rnd(60, 400)) };
+  let log = "[INFO] System operating normally.";
+  for (const e of h.effects) {
+    if (e.type === "cpu") m.cpu = rnd(92, 96);
+    else if (e.type === "memory") m.memory = rnd(90, 95);
+    else if (e.type === "network") { m.connections = 0; log = e.text; }
+    else if (e.type === "log") log = e.text;
+    e.left--;
+  }
+  h.effects = h.effects.filter((e) => e.left > 0);
+  return { ts, cpu: +m.cpu.toFixed(1), memory: +m.memory.toFixed(1), connections: m.connections, status: "running", log };
+}
+
+// ============ 偵測（預設：CPU、記憶體、主機離線） ============
+function detect(row) {
+  if (row.status === "rebooting") return { host_reboot: "主機狀態為 rebooting" };
+  const f = {};
+  if (row.cpu > CPU_LIMIT) f.cpu_high = `CPU ${row.cpu}% > 門檻 ${CPU_LIMIT}%`;
+  if (row.memory > MEM_LIMIT) f.memory_high = `記憶體 ${row.memory}% > 門檻 ${MEM_LIMIT}%`;
+  if (row.connections === 0) f.network_down = "連線數為 0";
+  return f;
+}
+const signature = (row) => MAINT_SIGNATURES.find((s) => row.log.toLowerCase().includes(s.toLowerCase())) || null;
+
+// ============ 三態歸因（與後端 classify 相同規則） ============
+function activeChange(host, now) {
+  const list = Object.values(changes).reverse();
+  return list.find((c) => c.hosts.includes(host) && c.start <= now && now <= c.end) || null;
+}
+function classify(host, kind, detail, row, now) {
+  const label = KIND[kind], ch = activeChange(host, now);
+  if (ch) {
+    const ref = `${ch.id}（${CHANGE_TYPES[ch.type][0]}）`;
+    if (ch.allowed.has(kind)) return { cause: "planned_change", change_id: ch.id, evidence: `符合 ${ref} 預期影響範圍：${label}` };
+    if (kind === "host_reboot") return { cause: "unexpected_anomaly", change_id: ch.id, evidence: `違反 ${ref} 聲明「無須重開機」：${hms(now)} 偵測到主機重啟` };
+    if (kind === "network_down") return { cause: "unexpected_anomaly", change_id: ch.id, evidence: `違反 ${ref} 聲明「無網路連線疑慮」：${hms(now)} 偵測到網路中斷（${detail}）` };
+    return { cause: "unexpected_anomaly", change_id: ch.id, evidence: `超出 ${ref} 預期影響範圍：${label}（${detail}）` };
+  }
+  const sig = signature(row);
+  if (sig && MAINT_KINDS.includes(kind)) {
+    return { cause: "suspected_unregistered", change_id: null, evidence: `無進行中 Change，但 Log 符合標準維護行為（${sig}）：${label}` };
+  }
+  return { cause: "unexpected_anomaly", change_id: null, evidence: `無進行中 Change：${label}（${detail}）` };
+}
+function pushRaw(ev, now) {
+  raw.unshift({ id: `ALM-${String(seq.alm++).padStart(5, "0")}`, ts: now, host: ev.host, summary: ev.summary, message: ev.detail, cause: ev.cause });
+  if (raw.length > 300) raw.pop();
+}
+function openEvent(host, kind, detail, row, now) {
+  const ev = { id: `EVT-${String(seq.evt++).padStart(5, "0")}`, host, kind, summary: KIND[kind], detail,
+               ...classify(host, kind, detail, row, now), started: now, resolved: null, cycles: 0, rawCount: 1 };
+  openEv[host][kind] = ev; events.push(ev); pushRaw(ev, now);
+}
+const isHeld = (ev) => ev.resolved !== null && ev.cause === "unexpected_anomaly" && ev.change_id in changes;
+
+function registerChange(targets, type, reboot, network, minutes, note) {
+  const now = Date.now(), id = `CHG-${String(seq.chg++).padStart(3, "0")}`;
+  const allowed = new Set(CHANGE_TYPES[type][1]);
+  if (reboot) allowed.add("host_reboot");
+  if (network) allowed.add("network_down");
+  changes[id] = { id, hosts: [...targets].sort(), type, reboot, network, start: now, end: now + minutes * 60000, allowed, note };
+  for (const name of targets) {  // 以新聲明重新判定涵蓋主機的進行中事件
+    const h = hosts.find((x) => x.name === name);
+    for (const ev of Object.values(openEv[name])) Object.assign(ev, classify(name, ev.kind, ev.detail, h.last, now));
+  }
+  return id;
+}
+
+// ============ 健康燈號 ============
+function health(h, now) {
+  const evs = Object.values(openEv[h.name]);
+  const causes = new Set(evs.map((e) => e.cause));
+  if (causes.has("unexpected_anomaly") || events.some((e) => e.host === h.name && isHeld(e))) return "anomaly";
+  if (causes.has("suspected_unregistered")) return "suspected";
+  if (causes.has("planned_change") || activeChange(h.name, now)) return "maintenance";
+  return h.last.status !== "running" ? "offline" : "normal";
+}
+
+// ============ 每個週期 ============
+function tick() {
+  tickNo++;
+  const now = Date.now();
+  for (const h of hosts) {
+    const row = step(h);
+    h.last = row; h.history.push(row); if (h.history.length > HISTORY) h.history.shift();
+    const found = detect(row), open = openEv[h.name];
+    for (const [kind, detail] of Object.entries(found)) {
+      const ev = open[kind];
+      if (!ev) openEvent(h.name, kind, detail, row, now);
+      else { ev.cycles++; ev.detail = detail; if (ev.cycles % REPEAT_EVERY === 0) { ev.rawCount++; pushRaw(ev, now); } }
+    }
+    for (const kind of Object.keys(open)) if (!(kind in found)) { open[kind].resolved = now; delete open[kind]; }
+  }
+  for (const c of Object.values(changes)) if (now > c.end + CHANGE_GRACE_MS) delete changes[c.id];  // 逾時自動結案
+  if (events.length > 1500) events = events.filter((e) => !e.resolved || isHeld(e)).slice(-800);  // 避免長時間開著越積越多
+  if (autoOn && tickNo % AUTO_EVERY_TICKS === 0) autoRound();
+  render();
+}
+
+// ============ 情境與隨機登記 ============
+function idleHost(avoidChange) {
+  const now = Date.now();
+  const pool = hosts.filter((h) => !busy(h) && !(avoidChange && activeChange(h.name, now)));
+  return pick(pool.length ? pool : hosts);
+}
+function noise(h) {
+  return [[0, { type: "log", left: 6, text: "[INFO] Deploy: upgrading app to v2.4.1 (package-update)" }], [0, { type: "cpu", left: 6 }]];
+}
+function runScenario(code, host) {
+  const h = host || idleHost(code === "B" || code === "D");
+  h.effects = []; h.sched = [];
+  if (code === "A") { registerChange([h.name], "process_upgrade", false, false, 5, "情境 A"); schedule(h, noise(h)); }
+  if (code === "B") schedule(h, [[0, { type: "network", left: 6, text: "[ERROR] eth0: link down, network unreachable" }],
+                                 [0, { type: "cpu", left: 6 }], [0, { type: "memory", left: 6 }]]);
+  if (code === "C") {
+    registerChange([h.name], "process_upgrade", false, false, 5, "情境 C");
+    schedule(h, noise(h));
+    schedule(h, Math.random() < 0.5 ? [[3, { type: "reboot" }]]
+      : [[3, { type: "network", left: 4, text: "[ERROR] eth0: link down, network unreachable" }]]);
+  }
+  if (code === "D") schedule(h, [[0, { type: "log", left: 6, text: "[INFO] apt-get upgrade (unattended-upgrades): Unpacking libssl3 ..." }],
+                                 [0, { type: "cpu", left: 6 }]]);
+  return h;
+}
+function randomRegistration() {
+  const g = pick(Object.keys(GROUPS)), pool = hosts.filter((h) => h.group === g);
+  const n = 1 + Math.floor(Math.random() * Math.min(3, pool.length));
+  const targets = [...pool].sort(() => Math.random() - 0.5).slice(0, n).map((h) => h.name);
+  const type = pick(Object.keys(CHANGE_TYPES));
+  const id = registerChange(targets, type, Math.random() < 0.2, Math.random() < 0.2, 3 + Math.floor(Math.random() * 6), "隨機註冊");
+  targets.forEach((t) => {  // 登記後讓其中一台出現符合預期的維護噪點
+    const h = hosts.find((x) => x.name === t);
+    if (!busy(h) && Math.random() < 0.6) schedule(h, noise(h));
+  });
+  return id;
+}
+function autoRound() {
+  const r = Math.random();
+  if (r < 0.3) runScenario("A"); else if (r < 0.5) runScenario("B"); else if (r < 0.65) runScenario("D");
+  else if (r < 0.8) runScenario("C"); else randomRegistration();
+}
+
+// ============ 畫面 ============
+function badge(k, text) { return `<span class="badge" style="background:${HEALTH[k][1]}">${esc(text || HEALTH[k][0])}</span>`; }
+function setHtml(id, html) { const el = document.getElementById(id); if (el.__h !== html) { el.innerHTML = html; el.__h = html; } }
+
+function hostRows(list, now) {
+  return `<table><thead><tr><th>狀態</th><th>主機</th><th>群組</th><th>異常</th><th class="hide-sm">持續</th><th>說明</th></tr></thead><tbody>` +
+    list.map(({ h, k }) => {
+      const evs = events.filter((e) => e.host === h.name && (!e.resolved || isHeld(e)))
+        .sort((a, b) => PRIORITY[a.cause] - PRIORITY[b.cause]);
+      const main = evs.filter((e) => e.cause !== "planned_change").length ? evs.filter((e) => e.cause !== "planned_change") : evs;
+      const text = [...new Set(main.map((e) => e.summary + (e.resolved ? "（已結束，待確認）" : "")))].join("、") || "離線";
+      const mins = main.length ? Math.floor((now - Math.min(...main.map((e) => e.started))) / 60000) + " 分" : "";
+      return `<tr data-host="${esc(h.name)}" title="點兩下開啟詳細狀態"><td class="st" style="color:${HEALTH[k][1]}">${HEALTH[k][0]}</td>` +
+        `<td>${esc(h.name)}</td><td>${esc(h.group)}</td><td>${esc(text)}</td><td class="hide-sm">${mins}</td>` +
+        `<td>${esc(main[0] ? main[0].evidence : "")}</td></tr>`;
+    }).join("") + `</tbody></table>`;
+}
+
+function render() {
+  const now = Date.now();
+  const hs = hosts.map((h) => ({ h, k: health(h, now) }));
+  const count = (k) => hs.filter((x) => x.k === k).length;
+  const byGroup = {};
+  hs.forEach((x) => (byGroup[x.h.group] ||= []).push(x));
+  const bad = Object.keys(byGroup).filter((g) => byGroup[g].some((x) => x.k === "anomaly" || x.k === "suspected"));
+
+  // 整體狀態
+  let color = "var(--green)", text = "全部正常";
+  if (count("anomaly") || count("suspected")) {
+    color = count("anomaly") ? "var(--red)" : "var(--orange)";
+    text = `${bad.length} 個群組有問題：${bad.join("、")}｜需處理 ${count("anomaly")} 台、需確認 ${count("suspected")} 台`;
+  } else if (count("offline")) { color = "var(--gray)"; text = `${count("offline")} 台離線`; }
+  setHtml("banner", `<div class="banner" style="background:${color}">${esc(text)}</div>`);
+  const rawAll = events.reduce((s, e) => s + e.rawCount, 0);
+  const suppressed = events.filter((e) => e.cause === "planned_change").reduce((s, e) => s + e.rawCount, 0);
+  setHtml("metrics", [["總主機", hosts.length], ["需處理", count("anomaly")], ["需確認", count("suspected")], ["離線", count("offline")],
+    ["維護中", count("maintenance")], ["正常", count("normal")], ["已自動排除告警", `${suppressed} / ${rawAll}`]]
+    .map(([n, v]) => `<div class="metric"><span class="muted">${n}</span><b>${v}</b></div>`).join(""));
+
+  // 群組卡片：有異常的排最前面，維護中視同正常
+  const attention = (g) => { const w = byGroup[g].map((x) => x.k).sort((a, b) => SEV[a] - SEV[b])[0]; return w === "maintenance" ? SEV.normal : SEV[w]; };
+  const order = Object.keys(byGroup).sort((a, b) => attention(a) - attention(b) || GROUP_ORDER.indexOf(a) - GROUP_ORDER.indexOf(b));
+  setHtml("groups", order.map((g) => {
+    const list = [...byGroup[g]].sort((a, b) => SEV[a.k] - SEV[b.k] || a.h.name.localeCompare(b.h.name));
+    const worst = list[0].k, n = list.filter((x) => x.k === worst).length;
+    const c = (k) => list.filter((x) => x.k === k).length;
+    const problems = list.length - c("normal") - c("maintenance");
+    return `<div class="tile${focusGroup === g ? " focus" : ""}"><b>${esc(g)}</b>　${badge(worst, HEALTH[worst][0] + (worst !== "normal" ? ` ${n} 台` : ""))}` +
+      `<div class="muted">${list.length} 台｜正常 ${c("normal")}${Object.keys(HEALTH).filter((k) => k !== "normal" && c(k)).map((k) => `｜${HEALTH[k][0]} ${c(k)}`).join("")}</div>` +
+      `<div class="dots">${list.map((x) => `<span class="dot" data-open="${esc(x.h.name)}" title="${esc(x.h.name)}：${HEALTH[x.k][0]}" style="background:${HEALTH[x.k][1]}"></span>`).join("")}</div>` +
+      `<button class="sm" data-group="${esc(g)}" ${problems ? "" : "disabled"}>${problems ? (focusGroup === g ? "查看中" : "查看") : "無需關注"}</button></div>`;
+  }).join(""));
+
+  // 問題主機與維護中
+  const scoped = hs.filter((x) => x.k !== "normal" && (!focusGroup || x.h.group === focusGroup)).sort((a, b) => SEV[a.k] - SEV[b.k] || a.h.name.localeCompare(b.h.name));
+  const attn = scoped.filter((x) => x.k !== "maintenance"), quiet = scoped.filter((x) => x.k === "maintenance");
+  setHtml("probTitle", `問題主機：${esc(focusGroup || "全部群組")}（${attn.length} 台）` + (focusGroup ? ` <button class="sm" data-group="">顯示全部群組</button>` : ""));
+  setHtml("problems", attn.length ? hostRows(attn, now) : `<div class="note" style="border-left-color:var(--green)">沒有需要處理或確認的主機。</div>`);
+  document.getElementById("quietBox").style.display = quiet.length ? "" : "none";
+  setHtml("quietTitle", `維護中（${quiet.length} 台，可不理）`);
+  setHtml("quiet", quiet.length ? hostRows(quiet, now) : "");
+
+  // 異動單
+  const cl = Object.values(changes);
+  setHtml("changes", cl.length ? `<table><thead><tr><th>單號</th><th>主機</th><th>異動項目</th><th class="hide-sm">重開機</th><th class="hide-sm">網路疑慮</th><th>時間窗</th><th>狀態</th><th></th></tr></thead><tbody>` +
+    cl.map((c) => `<tr><td>${c.id}</td><td>${esc(c.hosts.length <= 3 ? c.hosts.join("、") : c.hosts.slice(0, 3).join("、") + ` 等 ${c.hosts.length} 台`)}</td>` +
+      `<td>${CHANGE_TYPES[c.type][0]}</td><td class="hide-sm">${c.reboot ? "是" : "否"}</td><td class="hide-sm">${c.network ? "是" : "否"}</td>` +
+      `<td>${hms(c.start).slice(0, 5)} ～ ${hms(c.end).slice(0, 5)}</td><td>${now <= c.end ? "進行中" : "已結束"}</td>` +
+      `<td><button class="sm" data-close="${c.id}">結案</button></td></tr>`).join("") + `</tbody></table>`
+    : `<div class="muted">目前沒有異動單。可按上方「隨機登記異動」或觸發情境 A、C。</div>`);
+
+  // 歷史 Log
+  document.getElementById("rawNote").textContent = `傳統監控會寄出的原始告警，未經過濾（累計 ${rawAll} 封，其中 ${suppressed} 封屬計畫內維護）`;
+  setHtml("raw", raw.slice(0, 80).map((a) => `<div>${hms(a.ts)}　<b>${esc(a.host)}</b>　${esc(a.summary)}　<span class="muted">${esc(a.message)}</span></div>`).join("") || "尚無告警。");
+
+  if (dlgHost) renderDialog(now);
+}
+
+function spark(h) {
+  const line = (key, color) => {
+    const pts = h.history.map((r, i) => `${(i / (HISTORY - 1)) * 200},${60 - Math.min(100, r[key]) * 0.6}`).join(" ");
+    return `<polyline fill="none" stroke="${color}" stroke-width="1.5" points="${pts}"/>`;
+  };
+  return `<svg viewBox="0 0 200 60" width="100%" height="90" role="img" aria-label="CPU 與記憶體趨勢">${line("cpu", "var(--blue)")}${line("memory", "var(--orange)")}</svg>` +
+    `<div class="muted"><span style="color:var(--blue)">━</span> CPU　<span style="color:var(--orange)">━</span> 記憶體</div>`;
+}
+function renderDialog(now) {
+  const h = hosts.find((x) => x.name === dlgHost), k = health(h, now), r = h.last;
+  const evs = events.filter((e) => e.host === h.name).slice(-8).reverse();
+  const cur = evs.filter((e) => !e.resolved || isHeld(e));
+  document.getElementById("dlgBody").innerHTML =
+    `<h2 style="margin:0 0 8px">${esc(h.name)}　${badge(k)}</h2><div class="muted">群組 ${esc(h.group)}｜狀態 ${esc(r.status)}</div>` +
+    `<div class="row" style="margin:10px 0"><div class="kv"><span class="muted">CPU</span><b>${r.cpu}%</b></div><div class="kv"><span class="muted">記憶體</span><b>${r.memory}%</b></div>` +
+    `<div class="kv"><span class="muted">連線數</span><b>${r.connections}</b></div></div>` +
+    `<b>目前異常（${cur.length}）</b>` + (cur.length ? `<table><tbody>${cur.map((e) => `<tr><td class="st" style="color:${HEALTH[{ unexpected_anomaly: "anomaly", suspected_unregistered: "suspected", planned_change: "maintenance" }[e.cause]][1]}">${{ unexpected_anomaly: "需處理", suspected_unregistered: "需確認", planned_change: "可不理" }[e.cause]}</td><td>${esc(e.summary)}${e.resolved ? "（已結束，待確認）" : ""}</td><td>${hms(e.started)}</td><td>${esc(e.evidence)}</td></tr>`).join("")}</tbody></table>` : `<div class="muted">這台主機目前沒有異常。</div>`) +
+    `<div style="margin-top:8px">${spark(h)}</div><div class="muted">最新 Log：${esc(r.log)}</div>`;
+}
+
+// ============ 互動 ============
+document.getElementById("auto").onclick = (e) => { autoOn = !autoOn; e.target.textContent = `自動 Event：${autoOn ? "開" : "關"}`; e.target.classList.toggle("on", autoOn); };
+document.getElementById("reg").onclick = () => { randomRegistration(); render(); };
+document.getElementById("reset").onclick = () => { init(); focusGroup = null; render(); };
+document.querySelectorAll("[data-scn]").forEach((b) => (b.onclick = () => { runScenario(b.dataset.scn); render(); }));
+document.addEventListener("click", (e) => {
+  const g = e.target.closest("[data-group]"), c = e.target.closest("[data-close]"), d = e.target.closest("[data-open]");
+  if (g) { focusGroup = g.dataset.group || null; render(); }
+  if (c) { delete changes[c.dataset.close]; render(); }
+  if (d) openDialog(d.dataset.open);
+});
+document.addEventListener("dblclick", (e) => { const tr = e.target.closest("tr[data-host]"); if (tr) openDialog(tr.dataset.host); });
+function openDialog(name) { dlgHost = name; renderDialog(Date.now()); const dlg = document.getElementById("dlg"); if (!dlg.open) dlg.showModal(); }
+document.getElementById("dlgClose").onclick = () => document.getElementById("dlg").close();
+document.getElementById("dlg").addEventListener("close", () => { dlgHost = null; });
+
+init();
+render();
+setInterval(tick, TICK_MS);
+</script>
+</body>
+</html>

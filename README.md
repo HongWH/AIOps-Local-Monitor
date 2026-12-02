@@ -14,6 +14,11 @@
 
 資料全部存於記憶體，不需要資料庫。
 
+## 線上示範（免安裝）
+
+[docs/demo/index.html](docs/demo/index.html) 是不需要任何伺服器的單頁示範：虛擬主機清單、隨機 Event、隨機異動單全部在瀏覽器內產生，畫面與判定規則和值班總覽一致。
+直接用瀏覽器開啟這個檔案即可；要公開網址時，在 GitHub 專案的 Settings → Pages 選擇 `main` 分支的 `/docs` 資料夾，網址為 `https://<帳號>.github.io/<專案名稱>/demo/`。
+
 ## 環境需求
 
 - **Python 3.10 以上**
@@ -157,6 +162,7 @@ Windows（命令提示字元或 PowerShell）：
     ├── change_portal.py        # 異動註冊平台（Demo）
     ├── eval_runner.py          # 批次評估腳本
     ├── docs/API.md             # 數據介接 API 說明
+    ├── docs/demo/index.html    # 免安裝的線上示範單頁
     ├── templates/              # 主機清單 Excel 範本與範例檔
     ├── requirements.txt
     └── .streamlit/config.toml  # 主題與選單設定
