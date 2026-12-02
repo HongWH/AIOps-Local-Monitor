@@ -47,7 +47,7 @@
 
 | 欄位 | 型別 | 必填 | 說明 |
 |---|---|---|---|
-| `host` | string | ✔ | 主機名稱。**開頭的英文字母即為群組**：`PROD01` → `PROD`、`DB03` → `DB`。監控門檻依群組套用 |
+| `host` | string | ✔ | 主機名稱，不分大小寫，後端一律轉為大寫（`prod01` 與 `PROD01` 視為同一台）。**開頭的英文字母即為群組**：`PROD01` → `PROD`、`DB03` → `DB`。監控門檻依群組套用 |
 | `cpu` / `memory` | number | ✔ | 使用率（%） |
 | `disk` | number | | 磁碟使用率（%），預設 0 |
 | `connections` | int | | 目前網路連線數。**回報 0 會被判定為主機離線（網路中斷）**；沒有此數據就不要帶這個欄位 |
@@ -153,9 +153,9 @@ curl -X POST http://127.0.0.1:8000/api/metrics -H 'Content-Type: application/jso
 
 | `likely_cause` | 意義 | 儀表板燈號 |
 |---|---|---|
-| `unexpected_anomaly` | 沒有 Change，或超出／違反 Change 聲明 | 🔴 需處理 |
-| `suspected_unregistered` | 沒有 Change，但行為符合標準維護特徵 | 🟠 需確認 |
-| `planned_change` | 落在已註冊 Change 的預期影響範圍內 | 🔵 可不理（自動排除） |
+| `unexpected_anomaly` | 沒有 Change，或超出／違反 Change 聲明 | 需處理（紅） |
+| `suspected_unregistered` | 沒有 Change，但行為符合標準維護特徵 | 需確認（橘） |
+| `planned_change` | 落在已註冊 Change 的預期影響範圍內 | 可不理（藍）（自動排除） |
 
 同一台主機同時有未排除的 iLO 層與 ELK 層事件時，證據會附註「跨層關聯」。
 
@@ -203,7 +203,7 @@ curl -X POST http://127.0.0.1:8000/api/metrics -H 'Content-Type: application/jso
 
 | 欄位 | 必填 | 格式 |
 |---|---|---|
-| 主機名稱 | ✔ | 英文字母開頭，可含英數字、`-`、`_`，最多 40 字；需與 Agent 回報的 `host` 相同 |
+| 主機名稱 | ✔ | 英文字母開頭，可含英數字、`-`、`_`，最多 40 字；需與 Agent 回報的 `host` 相同（不分大小寫，匯入與回報都轉為大寫） |
 | 群組 | | 留白時取主機名稱開頭的英文字母；填寫時以此為準（監控門檻依群組套用） |
 | IP 位址 | | IPv4 或 IPv6 |
 | 作業系統 | | `Windows`／`Linux`／`其他` |
