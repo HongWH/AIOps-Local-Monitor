@@ -1,4 +1,4 @@
-"""AIOps FastAPI 後端：事件偵測、三態歸因分流（含證據）、Change 註冊、VM 控制指令佇列。
+"""值班降噪 FastAPI 後端：事件偵測、三態歸因分流（含證據）、Change 註冊、VM 控制指令佇列。
 
 啟動：python -m uvicorn backend:app --port 8000
 """
@@ -69,7 +69,7 @@ DEFAULT_RULE = {
 ADVANCED_ITEMS = ("disk", "memory_leak", "process", "service", "maintenance")
 CAUSE_PRIORITY = {"unexpected_anomaly": "high", "suspected_unregistered": "medium", "planned_change": "low"}
 
-app = FastAPI(title="AIOps Backend")
+app = FastAPI(title="值班降噪後端")
 lock = threading.Lock()
 
 store: dict[str, deque] = defaultdict(lambda: deque(maxlen=HISTORY_SIZE))  # 主機 -> 最近回報

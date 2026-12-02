@@ -170,7 +170,7 @@ def report(rows: list[dict], injected: Counter, args) -> None:
     scored = [r for r in rows if r["ground_truth"] != "none"]
     false_alarms = len(rows) - len(scored)
 
-    print(f"# AIOps 降噪評估報告\n\n- 隨機種子：{args.seed}｜注入情境：{sum(injected.values())} 個"
+    print(f"# 降噪評估報告\n\n- 隨機種子：{args.seed}｜注入情境：{sum(injected.values())} 個"
           f"｜主機：{len(INITIAL_GROUPS) * args.hosts_per_group} 台｜困難變體比例：{args.hard_ratio:.0%}")
     print("- 注入分布：" + "、".join(f"{k} × {v}" for k, v in sorted(injected.items())))
     print(f"- 偵測到事件：{len(rows)} 筆（傳統告警 {sum(r['raw_alarms'] for r in scored)} 封）"
@@ -213,7 +213,7 @@ def parse_ratio(text: str) -> dict[str, float]:
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description="AIOps 降噪批次評估（無需啟動任何服務）")
+    p = argparse.ArgumentParser(description="降噪批次評估（無需啟動任何服務）")
     p.add_argument("--seed", type=int, default=42, help="隨機種子（相同種子結果完全相同）")
     p.add_argument("--incidents", type=int, default=300, help="注入的情境總數")
     p.add_argument("--ratio", type=parse_ratio, default=parse_ratio("A=70,B=10,C=10,D=10"),

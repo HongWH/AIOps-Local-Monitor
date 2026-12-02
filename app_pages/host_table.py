@@ -44,7 +44,7 @@ export default function (component) {
   })
 }
 """
-_COMPONENT = st.components.v2.component("aiops_host_table", html=_HTML, css=_CSS, js=_JS)
+_COMPONENT = st.components.v2.component("oncall_host_table", html=_HTML, css=_CSS, js=_JS)
 
 
 def host_table(rows: list[dict], *, key_column: str, color_column: str, colors: dict[str, str], key: str,
