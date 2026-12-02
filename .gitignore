@@ -11,15 +11,11 @@ __pycache__/
 *.log
 eval_results*.csv
 
-# 編輯器與個人 AI 工具設定（skills 為指向本機 site-packages 的連結，換機器即失效）
+# 編輯器設定
 .vscode/
-.agents/
-.claude/
-.clinerules
 
 # 僅本機使用：研究文件、個人筆記與舊原型
 research_plan.md
 archive/
-CLAUDE.md
 README.local.md
 ui_layout_overview.md
