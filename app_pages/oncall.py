@@ -9,6 +9,7 @@ import pandas as pd
 import streamlit as st
 
 from app_pages.common import OFFLINE_HINT, REFRESH_SECONDS, call, group_rank
+from app_pages.host_table import host_table
 
 # 主機狀態：健康狀態 -> (名稱, 顏色, 徽章顏色)；順序即嚴重程度
 HEALTH = {
@@ -40,23 +41,15 @@ def badge(health: str, text: str | None = None) -> str:
 # ---------- 互動：選群組、開主機詳細視窗 ----------
 def pick_group(group: str | None) -> None:
     st.session_state.focus_group = group
-    st.session_state.pop("pick_host", None)
 
 
 def open_host(host: str) -> None:
     """開啟主機詳細視窗（由 fragment 觸發整頁重跑後顯示）。"""
-    st.session_state.dlg_host, st.session_state.dlg_pending = host, True
+    st.session_state.dlg_host, st.session_state.dlg_pending, st.session_state.dlg_show = host, True, True
 
 
 def close_host() -> None:
     st.session_state.dlg_host = None
-    st.session_state.pop("pick_host", None)
-
-
-def on_pick_host() -> None:
-    rows = st.session_state.pick_host.selection.rows
-    if rows:
-        open_host(st.session_state.host_rows[rows[0]])
 
 
 @st.dialog("主機詳細狀態", width="large", on_dismiss=close_host)
@@ -79,11 +72,11 @@ def host_dialog(host: str) -> None:
                                     ("%", "%", "%", "")):
         col.metric(name, "—" if last.get(key) is None else f"{last[key]:,}{unit}")
 
-    opened = [e for e in detail["events"] if not e["resolved_at"]]
+    opened = [e for e in detail["events"] if not e["resolved_at"] or e.get("held")]
     st.markdown(f"**目前異常（{len(opened)}）**")
     if opened:
         st.dataframe(pd.DataFrame([{
-            "判定": CAUSE[e["likely_cause"]][0], "異常類型": e["summary"], "開始": hhmmss(e["started_at"]),
+            "判定": CAUSE[e["likely_cause"]][0], "異常類型": e["summary"] + ("（已結束，待確認）" if e["resolved_at"] else ""), "開始": hhmmss(e["started_at"]),
             "說明": e["evidence"]} for e in opened]), hide_index=True, width="stretch", alt="目前異常")
     else:
         st.success("這台主機目前沒有異常。")
@@ -96,7 +89,7 @@ def host_dialog(host: str) -> None:
         if detail["events"]:
             st.dataframe(pd.DataFrame([{
                 "開始": hhmmss(e["started_at"]), "判定": CAUSE[e["likely_cause"]][0], "事件": e["summary"],
-                "狀態": "持續中" if not e["resolved_at"] else "已解除", "說明": e["evidence"]}
+                "狀態": "持續中" if not e["resolved_at"] else ("已結束，待確認" if e.get("held") else "已解除"), "說明": e["evidence"]}
                 for e in detail["events"]]), hide_index=True, width="stretch", alt="近期事件")
         st.code(detail["log"] or "（尚無 Log）", language="log")
     st.button("重新整理", icon=":material/refresh:", help="重新讀取這台主機的最新狀態")
@@ -139,11 +132,16 @@ def group_grid(hosts: dict, groups: dict[str, list[str]]) -> None:
     def worst(g: str) -> str:
         return min((hosts[h]["health"] for h in groups[g]), key=SEVERITY.get)
 
-    order = sorted(groups, key=lambda g: (SEVERITY[worst(g)],
+    def attention(g: str) -> int:
+        """排序用：維護中不需特別關注，視同正常，排在有異常的群組之後。"""
+        w = worst(g)
+        return SEVERITY["normal"] if w == "maintenance" else SEVERITY[w]
+
+    order = sorted(groups, key=lambda g: (attention(g),
                                           -sum(hosts[h]["health"] == worst(g) for h in groups[g]), group_rank(g)))
     focus = st.session_state.get("focus_group")
     st.subheader("各群組狀態")
-    st.caption("有問題的群組排在最前面；每個方塊代表一台主機（滑鼠移上去可看主機名稱）。按「查看」列出該群組的問題主機。")
+    st.caption("有異常的群組排在最前面；每個方塊代表一台主機（滑鼠移上去可看主機名稱）。按「查看」列出該群組的問題主機。")
     for start in range(0, len(order), TILES_PER_ROW):
         cols = st.columns(TILES_PER_ROW)
         for col, g in zip(cols, order[start:start + TILES_PER_ROW]):
@@ -156,8 +154,8 @@ def group_grid(hosts: dict, groups: dict[str, list[str]]) -> None:
                 st.caption(f"{len(names)} 台｜正常 {c['normal']}"
                            + "".join(f"｜{HEALTH[k][0]} {c[k]}" for k in HEALTH if k != "normal" and c[k]))
                 st.markdown(dots(names, hosts), unsafe_allow_html=True)
-                problems = len(names) - c["normal"]
-                st.button("查看" if problems else "無問題主機", key=f"grp_{g}", width="stretch",
+                problems = len(names) - c["normal"] - c["maintenance"]  # 維護中不算需要關注
+                st.button("查看" if problems else "無需關注", key=f"grp_{g}", width="stretch",
                           disabled=not problems, on_click=pick_group, args=(g,),
                           type="primary" if focus == g else "secondary")
 
@@ -168,36 +166,45 @@ def problem_hosts(hosts: dict, events: list[dict]) -> None:
     focus = focus if focus in {v["group"] for v in hosts.values()} else None
     by_host = defaultdict(list)
     for e in events:
-        if not e["resolved_at"]:
+        if not e["resolved_at"] or e.get("held"):  # held：違反 Change 聲明、Change 結案前持續保留
             by_host[e["host"]].append(e)
-    names = sorted((h for h, v in hosts.items() if v["health"] != "normal" and (focus is None or v["group"] == focus)),
-                   key=lambda h: (SEVERITY[hosts[h]["health"]], h))
+    scoped = sorted((h for h, v in hosts.items() if v["health"] != "normal" and (focus is None or v["group"] == focus)),
+                    key=lambda h: (SEVERITY[hosts[h]["health"]], h))
+    names = [h for h in scoped if hosts[h]["health"] != "maintenance"]
+    quiet = [h for h in scoped if hosts[h]["health"] == "maintenance"]
     head, btn = st.columns([4, 1], vertical_alignment="bottom")
     head.subheader(f"問題主機：{focus or '全部群組'}（{len(names)} 台）")
     if focus:
         btn.button("顯示全部群組", on_click=pick_group, args=(None,), width="stretch")
-    st.caption("依嚴重程度排序：需處理 → 需確認 → 離線 → 維護中（可不理）。勾選一台可查看詳細狀態。")
-    if not names:
-        st.success("沒有需要關注的主機。")
-        return
+    st.caption("依嚴重程度排序：需處理 → 需確認 → 離線。在列上點兩下開啟主機詳細狀態。")
     now = pd.Timestamp.now(tz="Asia/Taipei")
-    rows = []
-    for h in names:
-        evs = sorted(by_host[h], key=lambda e: list(CAUSE).index(e["likely_cause"]))
-        main = [e for e in evs if e["likely_cause"] != "planned_change"] or evs
-        rows.append({
-            "狀態": HEALTH[hosts[h]["health"]][0], "主機": h, "群組": hosts[h]["group"],
-            "異常": "、".join(dict.fromkeys(e["summary"] for e in main)) or STATUS_TEXT.get(hosts[h]["status"], ""),
-            "持續": (f"{int((now - min(pd.Timestamp(e['started_at']) for e in main)).total_seconds() // 60)} 分"
-                     if main else ""),
-            "說明": main[0]["evidence"] if main else "",
-        })
-    st.session_state.host_rows = names
-    color = {v[0]: v[1] for v in HEALTH.values()}
-    table = pd.DataFrame(rows).style.map(lambda s: f"color:{color.get(s, 'inherit')};font-weight:600", subset=["狀態"])
-    st.dataframe(table, hide_index=True, width="stretch", height=min(420, 38 + 35 * len(rows)), key="pick_host",
-                 on_select=on_pick_host, selection_mode="single-row",
-                 column_config={"說明": st.column_config.TextColumn("說明", width="large")}, alt="問題主機清單")
+    colors = {v[0]: v[1] for v in HEALTH.values()}
+
+    def rows_of(hs: list[str]) -> list[dict]:
+        rows = []
+        for h in hs:
+            evs = sorted(by_host[h], key=lambda e: list(CAUSE).index(e["likely_cause"]))
+            main = [e for e in evs if e["likely_cause"] != "planned_change"] or evs
+            rows.append({
+                "狀態": HEALTH[hosts[h]["health"]][0], "主機": h, "群組": hosts[h]["group"],
+                "異常": "、".join(dict.fromkeys(e["summary"] + ("（已結束，待確認）" if e["resolved_at"] else "")
+                                              for e in main)) or STATUS_TEXT.get(hosts[h]["status"], ""),
+                "持續": (f"{int((now - min(pd.Timestamp(e['started_at']) for e in main)).total_seconds() // 60)} 分"
+                         if main else ""),
+                "說明": main[0]["evidence"] if main else "",
+            })
+        return rows
+
+    if names:
+        host_table(rows_of(names), key_column="主機", color_column="狀態", colors=colors, key="problem_table",
+                   on_open=open_host)
+    else:
+        st.success("沒有需要處理或確認的主機。")
+    if quiet:  # 維護中：符合已登記異動，可不理，需要時再展開
+        with st.expander(f"維護中（{len(quiet)} 台，可不理）"):
+            st.caption("這些主機正在已登記的異動時間窗內，異常已自動降噪。在列上點兩下可查看詳細狀態。")
+            host_table(rows_of(quiet), key_column="主機", color_column="狀態", colors=colors, key="quiet_table",
+                       on_open=open_host)
 
 
 # ---------- 頁面 ----------
@@ -212,7 +219,7 @@ with st.expander("使用說明"):
   - :gray-badge[離線] 重開機、網路中斷或尚未回報
   - :blue-badge[維護中] 符合已登記 Change 的預期影響，可不理
   - :green-badge[正常]
-- **問題主機**：按群組卡片的「查看」只看該群組；勾選任一台可查看數值、異常與趨勢。
+- **問題主機**：按群組卡片的「查看」只看該群組；在列上點兩下可看數值、異常與趨勢；維護中的主機收在下方折疊區。
 - **歷史 Log**：傳統監控會寄出的原始告警，平常不需要看，預設折疊。
 - 畫面每 {REFRESH_SECONDS} 秒自動更新（側邊欄可關閉）；開啟主機詳細視窗時暫停更新。
 """)
@@ -262,5 +269,5 @@ def live_view() -> None:
 
 
 live_view()
-if st.session_state.get("dlg_host"):
+if st.session_state.pop("dlg_show", False) and st.session_state.get("dlg_host"):  # 只在點擊當次開啟，避免重複彈出
     host_dialog(st.session_state.dlg_host)

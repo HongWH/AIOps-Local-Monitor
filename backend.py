@@ -78,6 +78,7 @@ changes: dict[str, dict] = {}  # Change id -> Change
 open_events: dict[str, dict[str, dict]] = defaultdict(dict)  # 主機 -> 事件類型 -> 未解除事件
 events: deque = deque(maxlen=EVENT_LIMIT)  # 所有事件（含已解除）
 raw_stream: deque = deque(maxlen=RAW_LIMIT)  # 傳統監控視角的原始告警
+held_events: dict[str, list[dict]] = defaultdict(list)  # 主機 -> 違反 Change 聲明的事件（結案前保留）
 operator_reboots: set[str] = set()  # 由 Dashboard 下達重啟的主機
 last_seen: dict[str, datetime] = {}  # 主機 -> 最後一次收到回報的時間（判斷失聯）
 inventory: dict[str, dict] = {}  # 主機清單（Excel 匯入）：主機 -> 群組、IP、OS、用途、負責人、匯入時間
@@ -134,6 +135,12 @@ class Metric(BaseModel):
     log: str
     timestamp: str  # ISO 8601 字串（模擬器時間，僅供顯示）
     status: Literal["running", "rebooting", "isolated"] = "running"
+
+    @field_validator("host")
+    @classmethod
+    def normalize_host(cls, v: str) -> str:
+        """主機名稱統一為大寫（與主機清單匯入規則一致），避免大小寫不同被當成兩台主機。"""
+        return v.strip().upper()
 
 
 class Control(BaseModel):
@@ -439,6 +446,8 @@ def open_event(host: str, kind: str, detail: str, row: dict, now: datetime) -> d
           "started_at": now, "last_seen_at": now, "resolved_at": None, "raw_count": 1, "cycles": 0}
     ev["priority"] = CAUSE_PRIORITY[ev["likely_cause"]]
     open_events[host][kind] = ev
+    if ev["likely_cause"] == "unexpected_anomaly" and ev["change_id"]:
+        held_events[host].append(ev)
     events.append(ev)
     push_raw(ev, now)
     return ev
@@ -455,10 +464,17 @@ def apply_cross_layer(host: str) -> None:
                 e["evidence"] += CROSS_LAYER_NOTE
 
 
+def is_held(ev: dict) -> bool:
+    """已解除、但屬於「違反 Change 聲明」且該 Change 尚未結案的事件：持續保留為需處理，避免值班漏看。"""
+    return (ev["resolved_at"] is not None and ev["likely_cause"] == "unexpected_anomaly"
+            and ev.get("change_id") in changes)
+
+
 def host_health(host: str, status: str, now: datetime) -> str:
     """健康矩陣顏色：anomaly(紅) > suspected(橘) > maintenance(藍) > offline(灰) > normal(綠)。"""
+    held_events[host] = [e for e in held_events[host] if e["resolved_at"] is None or is_held(e)]  # 清掉已結案者
     causes = {e["likely_cause"] for e in open_events[host].values()}
-    if "unexpected_anomaly" in causes:
+    if "unexpected_anomaly" in causes or any(is_held(e) for e in held_events[host]):
         return "anomaly"
     if "suspected_unregistered" in causes:
         return "suspected"
@@ -541,7 +557,7 @@ def get_host(host: str):
         check_heartbeats(now)
         rows = list(store.get(host, []))
         last = rows[-1] if rows else EMPTY_ROW
-        host_events = [e for e in events if e["host"] == host][-20:][::-1]
+        host_events = [{**e, "held": is_held(e)} for e in [e for e in events if e["host"] == host][-20:][::-1]]
         ch = active_change(host, now)
         status = current_status(host, now)
         return {"host": host, "group": get_group(host), "history": rows, "processes": last["processes"],
@@ -599,8 +615,11 @@ def get_events(raw_limit: int = 150, event_limit: int = 400):
         check_heartbeats(now)
         recent = list(events)[-event_limit:]
         opened = [e for h in open_events.values() for e in h.values()]
+        held = [e for h in held_events.values() for e in h if is_held(e)]
         merged = {e["event_id"]: e for e in opened + recent}
-        evs = sorted(merged.values(), key=lambda e: e["started_at"], reverse=True)
+        for e in held:  # 保留中的違規事件即使已不在最近事件內也要回傳
+            merged.setdefault(e["event_id"], e)
+        evs = sorted(({**e, "held": is_held(e)} for e in merged.values()), key=lambda e: e["started_at"], reverse=True)
         return {"raw_stream": list(raw_stream)[-raw_limit:][::-1], "events": evs, "stats": compute_stats(now)}
 
 
@@ -735,7 +754,7 @@ def reset():
 
 def reset_state() -> None:
     """清空所有執行期資料（不含監控規則）；評估腳本每次實驗前也會呼叫。"""
-    for obj in (store, pending, changes, open_events, events, raw_stream, operator_reboots, last_seen):
+    for obj in (store, pending, changes, open_events, held_events, events, raw_stream, operator_reboots, last_seen):
         obj.clear()
     seq.update(chg=itertools.count(1), evt=itertools.count(1), alm=itertools.count(1))
     now = now_tw()

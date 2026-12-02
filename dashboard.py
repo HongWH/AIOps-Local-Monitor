@@ -1,7 +1,7 @@
 """AIOps 值班 Dashboard 入口：分為「值班總覽」、「監控門檻設定」與「主機清單管理」三頁。
 
 啟動：streamlit run dashboard.py
-Change 註冊：change_portal.py（Port 8503）；Event 產生：simulator_ui.py（Port 8502）。
+異動註冊平台：change_portal.py（Port 8503）；Event 產生：simulator_ui.py（Port 8502）。
 """
 import streamlit as st
 
@@ -13,5 +13,5 @@ page = st.navigation([
     st.Page("app_pages/inventory.py", title="主機清單管理", icon=":material/dns:"),
 ])
 with st.sidebar:
-    st.caption("Change 註冊：http://localhost:8503\n\nEvent 產生器：http://localhost:8502")
+    st.caption("異動註冊平台：http://localhost:8503\n\nEvent 產生器：http://localhost:8502")
 page.run()
